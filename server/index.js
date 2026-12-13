@@ -15,6 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const app = express();
 const port = Number(process.env.PORT || 3000);
+let databasePromise;
 
 if (!process.env.MONGODB_URI || !process.env.JWT_SECRET) throw new Error('MONGODB_URI and JWT_SECRET must be set in .env.');
 
@@ -27,6 +28,15 @@ const publicProduct = product => ({ id: product._id.toString(), name: product.na
 const adminProduct = product => ({ ...publicProduct(product), status: product.status, seoTitle: product.seoTitle, seoDescription: product.seoDescription, updatedAt: product.updatedAt });
 
 function asyncRoute(handler) { return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next); }
+function connectDatabase() {
+  if (mongoose.connection.readyState === 1) return Promise.resolve();
+  if (!databasePromise) {
+    databasePromise = mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10_000 })
+      .then(() => undefined)
+      .catch(error => { databasePromise = undefined; throw error; });
+  }
+  return databasePromise;
+}
 function pageParams(req) { return { page: Math.max(1, Number(req.query.page) || 1), limit: Math.min(60, Math.max(1, Number(req.query.limit) || 12)) }; }
 function productFilter(req, isAdmin = false) {
   const filter = isAdmin ? {} : { status: 'active' };
@@ -39,6 +49,16 @@ function productFilter(req, isAdmin = false) {
   return filter;
 }
 function productSort(req) { return ({ price_asc: { price: 1 }, price_desc: { price: -1 }, newest: { createdAt: -1 } }[req.query.sort] || { featured: -1, createdAt: -1 }); }
+
+app.use('/api', async (req, res, next) => {
+  try {
+    await connectDatabase();
+    next();
+  } catch (error) {
+    console.error('MongoDB connection failed:', error.message);
+    res.status(503).json({ error: 'The database is temporarily unavailable. Please try again shortly.' });
+  }
+});
 
 app.get('/api/health', (_req, res) => res.status(mongoose.connection.readyState === 1 ? 200 : 503).json({ ok: mongoose.connection.readyState === 1, database: mongoose.connection.name || null, timestamp: new Date().toISOString() }));
 
@@ -82,12 +102,12 @@ app.use((error, _req, res, _next) => { if (error?.code === 11000) return res.sta
 
 if (process.env.NODE_ENV === 'production') { const dist = path.join(root, 'dist'); app.use(express.static(dist)); app.get('*', (_req, res) => res.sendFile(path.join(dist, 'index.html'))); }
 
-await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
-
 // Vercel imports this app as a serverless function. Local development starts
 // the same app directly, so both environments use identical API routes.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  app.listen(port, () => console.log(`Plancor API listening on http://localhost:${port}`));
+  connectDatabase()
+    .then(() => app.listen(port, () => console.log(`Plancor API listening on http://localhost:${port}`)))
+    .catch(error => { console.error('Unable to start Plancor API:', error.message); process.exit(1); });
 }
 
 export default app;
