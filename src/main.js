@@ -47,8 +47,9 @@ function shell() {
 
 async function api(path, options = {}) {
   const response = await fetch(`/api${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
-  const payload = response.status === 204 ? null : await response.json();
+  const payload = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) throw new Error(payload?.error || 'Something went wrong. Please try again.');
+  if (!payload) throw new Error('The service returned an invalid response. Please try again.');
   return payload;
 }
 function cartCount() { return state.cart.reduce((sum, item) => sum + item.quantity, 0); }

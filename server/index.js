@@ -83,4 +83,11 @@ app.use((error, _req, res, _next) => { if (error?.code === 11000) return res.sta
 if (process.env.NODE_ENV === 'production') { const dist = path.join(root, 'dist'); app.use(express.static(dist)); app.get('*', (_req, res) => res.sendFile(path.join(dist, 'index.html'))); }
 
 await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
-app.listen(port, () => console.log(`Plancor API listening on http://localhost:${port}`));
+
+// Vercel imports this app as a serverless function. Local development starts
+// the same app directly, so both environments use identical API routes.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  app.listen(port, () => console.log(`Plancor API listening on http://localhost:${port}`));
+}
+
+export default app;
